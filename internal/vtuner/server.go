@@ -349,7 +349,7 @@ func (s *Server) handleRBGenres(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []Item{Display("Genres"), Previous(s.makeURL("/radiobrowser"))}
-	for _, t := range tags {
+	for _, t := range countsByName(tags) {
 		if t.Name == "" {
 			continue
 		}
@@ -365,7 +365,7 @@ func (s *Server) handleRBByTag(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, r, tag, "/radiobrowser/genres", stations)
+	s.writeStations(w, r, tag, "/radiobrowser/genres", stationsByName(stations))
 }
 
 func (s *Server) handleRBCountries(w http.ResponseWriter, r *http.Request) {
@@ -375,7 +375,7 @@ func (s *Server) handleRBCountries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []Item{Display("Countries"), Previous(s.makeURL("/radiobrowser"))}
-	for _, c := range countries {
+	for _, c := range countriesByName(countries) {
 		if c.ISOCode == "" {
 			continue
 		}
@@ -391,7 +391,7 @@ func (s *Server) handleRBByCountry(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, r, code, "/radiobrowser/countries", stations)
+	s.writeStations(w, r, code, "/radiobrowser/countries", stationsByName(stations))
 }
 
 func (s *Server) handleRBLanguages(w http.ResponseWriter, r *http.Request) {
@@ -401,8 +401,8 @@ func (s *Server) handleRBLanguages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []Item{Display("Languages"), Previous(s.makeURL("/radiobrowser"))}
-	for _, l := range langs {
-		if l.Name == "" {
+	for _, l := range countsByName(langs) {
+		if l.Name == "" || l.StationCount < minLanguageStations {
 			continue
 		}
 		items = append(items, Dir(l.Name, s.makeURL("/radiobrowser/language/"+l.Name), l.StationCount))
@@ -417,7 +417,7 @@ func (s *Server) handleRBByLanguage(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, r, lang, "/radiobrowser/languages", stations)
+	s.writeStations(w, r, lang, "/radiobrowser/languages", stationsByName(stations))
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +437,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, r, "Results: "+q, "/", stations)
+	s.writeStations(w, r, "Results: "+q, "/", stationsByName(stations))
 }
 
 func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
