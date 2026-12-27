@@ -20,6 +20,9 @@ import (
 const (
 	bootstrapHost = "all.api.radio-browser.info"
 	mirrorTTL     = time.Hour
+	// Receivers fetch a list ten rows at a time. Caching keeps the pages
+	// consistent and avoids one API call per scroll step.
+	listTTL = 10 * time.Minute
 )
 
 // Station is the subset of radio-browser station fields we use.
@@ -55,6 +58,14 @@ type Client struct {
 
 	mu      sync.Mutex
 	base    string
+	expires time.Time
+
+	cacheMu sync.Mutex
+	cache   map[string]cacheEntry
+}
+
+type cacheEntry struct {
+	body    []byte
 	expires time.Time
 }
 
@@ -92,6 +103,36 @@ func (c *Client) Base(ctx context.Context) (string, error) {
 	return c.base, nil
 }
 
+// getCached is get for list endpoints, remembering the raw body for listTTL.
+func (c *Client) getCached(ctx context.Context, path string, out any) error {
+	c.cacheMu.Lock()
+	e, ok := c.cache[path]
+	c.cacheMu.Unlock()
+	if ok && time.Now().Before(e.expires) {
+		return json.Unmarshal(e.body, out)
+	}
+	var body json.RawMessage
+	if err := c.get(ctx, path, &body); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return err
+	}
+	now := time.Now()
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	if c.cache == nil {
+		c.cache = map[string]cacheEntry{}
+	}
+	for k, v := range c.cache {
+		if now.After(v.expires) {
+			delete(c.cache, k)
+		}
+	}
+	c.cache[path] = cacheEntry{body: body, expires: now.Add(listTTL)}
+	return nil
+}
+
 func (c *Client) get(ctx context.Context, path string, out any) error {
 	base, err := c.Base(ctx)
 	if err != nil {
@@ -127,17 +168,20 @@ func popularQuery(extra ...string) string {
 
 func (c *Client) Tags(ctx context.Context, limit int) ([]NameCount, error) {
 	var out []NameCount
-	return out, c.get(ctx, "/json/tags?"+popularQuery("limit", fmt.Sprint(limit)), &out)
+	err := c.getCached(ctx, "/json/tags?"+popularQuery("limit", fmt.Sprint(limit)), &out)
+	return out, err
 }
 
 func (c *Client) Countries(ctx context.Context) ([]NameCount, error) {
 	var out []NameCount
-	return out, c.get(ctx, "/json/countries?"+popularQuery(), &out)
+	err := c.getCached(ctx, "/json/countries?"+popularQuery(), &out)
+	return out, err
 }
 
 func (c *Client) Languages(ctx context.Context) ([]NameCount, error) {
 	var out []NameCount
-	return out, c.get(ctx, "/json/languages?"+popularQuery(), &out)
+	err := c.getCached(ctx, "/json/languages?"+popularQuery(), &out)
+	return out, err
 }
 
 func stationQuery(limit int) string {
@@ -157,22 +201,26 @@ func (c *Client) TopVote(ctx context.Context, limit int) ([]Station, error) {
 		limit = 100
 	}
 	var out []Station
-	return out, c.get(ctx, fmt.Sprintf("/json/stations/topvote/%d?hidebroken=true", limit), &out)
+	err := c.getCached(ctx, fmt.Sprintf("/json/stations/topvote/%d?hidebroken=true", limit), &out)
+	return out, err
 }
 
 func (c *Client) ByTag(ctx context.Context, tag string, limit int) ([]Station, error) {
 	var out []Station
-	return out, c.get(ctx, "/json/stations/bytag/"+url.PathEscape(tag)+"?"+stationQuery(limit), &out)
+	err := c.getCached(ctx, "/json/stations/bytag/"+url.PathEscape(tag)+"?"+stationQuery(limit), &out)
+	return out, err
 }
 
 func (c *Client) ByCountryCode(ctx context.Context, code string, limit int) ([]Station, error) {
 	var out []Station
-	return out, c.get(ctx, "/json/stations/bycountrycodeexact/"+url.PathEscape(strings.ToUpper(code))+"?"+stationQuery(limit), &out)
+	err := c.getCached(ctx, "/json/stations/bycountrycodeexact/"+url.PathEscape(strings.ToUpper(code))+"?"+stationQuery(limit), &out)
+	return out, err
 }
 
 func (c *Client) ByLanguage(ctx context.Context, lang string, limit int) ([]Station, error) {
 	var out []Station
-	return out, c.get(ctx, "/json/stations/bylanguageexact/"+url.PathEscape(lang)+"?"+stationQuery(limit), &out)
+	err := c.getCached(ctx, "/json/stations/bylanguageexact/"+url.PathEscape(lang)+"?"+stationQuery(limit), &out)
+	return out, err
 }
 
 func (c *Client) Search(ctx context.Context, name string, limit int) ([]Station, error) {
@@ -186,7 +234,8 @@ func (c *Client) Search(ctx context.Context, name string, limit int) ([]Station,
 	q.Set("order", "clickcount")
 	q.Set("reverse", "true")
 	q.Set("limit", fmt.Sprint(limit))
-	return out, c.get(ctx, "/json/stations/search?"+q.Encode(), &out)
+	err := c.getCached(ctx, "/json/stations/search?"+q.Encode(), &out)
+	return out, err
 }
 
 // ResolveAndCount returns the playable stream URL for a station UUID and

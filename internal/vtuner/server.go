@@ -88,7 +88,7 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		Dir("Radio Browser", s.makeURL("/radiobrowser"), 4),
 		Search(s.makeURL("/search"), "Search stations"),
 	)
-	writeXML(w, page)
+	writeXML(w, r, page)
 }
 
 // handleSetupApp catches every /setupapp/* request the receiver makes. The
@@ -98,6 +98,11 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSetupApp(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(r.URL.Path, "/asp/func/dynamOD.asp") {
 		s.handleLegacyPlay(w, r)
+		return
+	}
+	// The receiver's own search box calls .../BrowseXPA/search.asp?search=...
+	if strings.TrimSpace(r.URL.Query().Get("search")) != "" {
+		s.handleSearch(w, r)
 		return
 	}
 	s.handleRoot(w, r)
@@ -325,22 +330,22 @@ func (s *Server) handleRBRoot(w http.ResponseWriter, r *http.Request) {
 		Dir("Countries", s.makeURL("/radiobrowser/countries"), 0),
 		Dir("Languages", s.makeURL("/radiobrowser/languages"), 0),
 	)
-	writeXML(w, page)
+	writeXML(w, r, page)
 }
 
 func (s *Server) handleRBPopular(w http.ResponseWriter, r *http.Request) {
 	stations, err := s.Radio.TopVote(r.Context(), 100)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, "Most Popular", "/radiobrowser", stations)
+	s.writeStations(w, r, "Most Popular", "/radiobrowser", stations)
 }
 
 func (s *Server) handleRBGenres(w http.ResponseWriter, r *http.Request) {
 	tags, err := s.Radio.Tags(r.Context(), 200)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
 	items := []Item{Display("Genres"), Previous(s.makeURL("/radiobrowser"))}
@@ -350,23 +355,23 @@ func (s *Server) handleRBGenres(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, Dir(t.Name, s.makeURL("/radiobrowser/genre/"+t.Name), t.StationCount))
 	}
-	writeXML(w, NewPage(items...))
+	writeXML(w, r, NewPage(items...))
 }
 
 func (s *Server) handleRBByTag(w http.ResponseWriter, r *http.Request) {
 	tag := r.PathValue("tag")
 	stations, err := s.Radio.ByTag(r.Context(), tag, 100)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, tag, "/radiobrowser/genres", stations)
+	s.writeStations(w, r, tag, "/radiobrowser/genres", stations)
 }
 
 func (s *Server) handleRBCountries(w http.ResponseWriter, r *http.Request) {
 	countries, err := s.Radio.Countries(r.Context())
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
 	items := []Item{Display("Countries"), Previous(s.makeURL("/radiobrowser"))}
@@ -376,23 +381,23 @@ func (s *Server) handleRBCountries(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, Dir(c.Name, s.makeURL("/radiobrowser/country/"+c.ISOCode), c.StationCount))
 	}
-	writeXML(w, NewPage(items...))
+	writeXML(w, r, NewPage(items...))
 }
 
 func (s *Server) handleRBByCountry(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 	stations, err := s.Radio.ByCountryCode(r.Context(), code, 100)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, code, "/radiobrowser/countries", stations)
+	s.writeStations(w, r, code, "/radiobrowser/countries", stations)
 }
 
 func (s *Server) handleRBLanguages(w http.ResponseWriter, r *http.Request) {
 	langs, err := s.Radio.Languages(r.Context())
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
 	items := []Item{Display("Languages"), Previous(s.makeURL("/radiobrowser"))}
@@ -402,17 +407,17 @@ func (s *Server) handleRBLanguages(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, Dir(l.Name, s.makeURL("/radiobrowser/language/"+l.Name), l.StationCount))
 	}
-	writeXML(w, NewPage(items...))
+	writeXML(w, r, NewPage(items...))
 }
 
 func (s *Server) handleRBByLanguage(w http.ResponseWriter, r *http.Request) {
 	lang := r.PathValue("lang")
 	stations, err := s.Radio.ByLanguage(r.Context(), lang, 100)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, lang, "/radiobrowser/languages", stations)
+	s.writeStations(w, r, lang, "/radiobrowser/languages", stations)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -420,7 +425,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if q == "" {
 		// First call — show the search box. AVRs POST back the textbox value
 		// to the same URL, so we just render Search again for empty input.
-		writeXML(w, NewPage(
+		writeXML(w, r, NewPage(
 			Display("Search"),
 			Previous(s.makeURL("/")),
 			Search(s.makeURL("/search"), "Search station names"),
@@ -429,10 +434,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	stations, err := s.Radio.Search(r.Context(), q, 100)
 	if err != nil {
-		s.errorPage(w, "Radio Browser unavailable", err)
+		s.errorPage(w, r, "Radio Browser unavailable", err)
 		return
 	}
-	s.writeStations(w, "Results: "+q, "/", stations)
+	s.writeStations(w, r, "Results: "+q, "/", stations)
 }
 
 func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
@@ -486,17 +491,17 @@ func (s *Server) proxyStream(w http.ResponseWriter, r *http.Request, upstreamURL
 	_, _ = io.Copy(w, resp.Body)
 }
 
-func (s *Server) writeStations(w http.ResponseWriter, title, backPath string, stations []radiobrowser.Station) {
+func (s *Server) writeStations(w http.ResponseWriter, r *http.Request, title, backPath string, stations []radiobrowser.Station) {
 	items := []Item{Display(title), Previous(s.makeURL(backPath))}
 	for _, st := range stations {
 		items = append(items, StationItem(toVTunerStation(s.makeURL("/play"), st)))
 	}
-	writeXML(w, NewPage(items...))
+	writeXML(w, r, NewPage(items...))
 }
 
-func (s *Server) errorPage(w http.ResponseWriter, title string, err error) {
+func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, title string, err error) {
 	s.Logger.Error("upstream error", "title", title, "err", err)
-	writeXML(w, NewPage(
+	writeXML(w, r, NewPage(
 		Display(title),
 		Display(err.Error()),
 		Previous(s.makeURL("/")),
@@ -562,7 +567,8 @@ func codecToMime(codec string) string {
 	}
 }
 
-func writeXML(w http.ResponseWriter, page *Page) {
+func writeXML(w http.ResponseWriter, r *http.Request, page *Page) {
+	page = page.Paged(r.URL.Query())
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	_, _ = w.Write([]byte(xmlPreamble))
 	enc := xml.NewEncoder(w)
